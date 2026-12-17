@@ -97,7 +97,7 @@
   var trigger = { timeBased: function () { return trigger; }, everyDays: function () { return trigger; }, atHour: function () { return trigger; }, create: function () { return {}; } };
   window.__DEMO = {
     guardar: guardar,
-    borrar: function () { localStorage.removeItem(KEY); location.reload(); },
+    borrar: function () { localStorage.removeItem(KEY); localStorage.removeItem('controlStockDemo_tips'); location.reload(); },
     nueva: !saved,
     services: {
       SpreadsheetApp: { openById: function () { return ss; }, getActiveSpreadsheet: function () { return creada ? ss : null; }, create: function () { creada = true; return ss; }, getUi: noDisponible('El menú de la hoja') },
@@ -1872,6 +1872,126 @@ document.addEventListener('DOMContentLoaded', function () {
   document.getElementById('demoReset').onclick = function () { if (confirm('¿Borrar todos los datos de la demostración y empezar de cero?')) window.__DEMO.borrar(); };
   var code = document.getElementById('code'); if (code) code.placeholder = 'Código: 1234';
 });
+</script>
+<script>/* Ayudas de la demostración: una burbuja por menú y por pestaña que explica qué es y para qué sirve.
+   Cada una se muestra una sola vez en este navegador ("Empezar de cero" las vuelve a mostrar). */
+(function () {
+  var KEY = 'controlStockDemo_tips';
+  var TIPS = {
+    panel: ['Panel', 'El resumen del negocio: lo vendido, la ganancia, las ventas de los últimos 14 días y los productos más vendidos del mes.'],
+    ventas: ['Ventas', 'Acá se cobra. Cada venta descuenta el stock de los productos al instante.'],
+    compras: ['Compras', 'Lo que llega de los proveedores. Al cargarlo, el stock sube y el costo de cada producto se actualiza.'],
+    inventario: ['Inventario', 'El control del stock: qué hay que reponer, correcciones, conteos y todos los movimientos.'],
+    productos: ['Productos', 'El catálogo: código, nombre, categoría, costo, precio, IVA y stock mínimo de cada producto.'],
+    clientes: ['Clientes', 'Tus clientes con su RUC y teléfono. Se eligen al vender para que la venta quede a su nombre.'],
+    proveedores: ['Proveedores', 'A quién le comprás, con sus datos. Se eligen al cargar una compra.'],
+    servicios: ['Trabajos frecuentes', 'Las reparaciones que hacés seguido, con el precio de la mano de obra, para cargarlas rápido en un servicio.'],
+    promos: ['Precios y promos', 'Promociones y descuentos, listas de precios (por ejemplo mayorista) y precios especiales por lista.'],
+    reportes: ['Reportes', 'Ventas, ganancia e IVA por período, para ver cómo va el negocio.'],
+    datos: ['Datos y respaldo', 'Exportar a Excel, importar productos o clientes en lote y hacer copias de seguridad. En la demostración el respaldo en Drive no funciona.'],
+    config: ['Configuración', 'Los datos del negocio y del ticket, el código de acceso y las fotos de productos.'],
+    'ventas.nueva': ['Nueva venta', 'Agregá productos por código, nombre o lector de códigos, elegí el cliente y cobrá.'],
+    'ventas.servicio': ['Nuevo servicio', 'Registrá una reparación: el equipo del cliente, los repuestos usados y la mano de obra.'],
+    'ventas.hist': ['Historial de ventas', 'Las ventas ya hechas, para buscarlas y ver el detalle de cada una.'],
+    'compras.nueva': ['Entrada de mercadería', 'Cargá lo que llegó del proveedor, con su factura. El stock sube solo.'],
+    'compras.ordenes': ['Órdenes', 'Pedidos a proveedores que todavía no llegaron.'],
+    'compras.hist': ['Historial de compras', 'Las compras ya cargadas, para buscarlas y ver el detalle.'],
+    'inventario.repo': ['Reposición', 'Los productos que están por debajo del stock mínimo, para saber qué pedir.'],
+    'inventario.aj': ['Ajustes y mermas', 'Corregí el stock cuando algo se rompe, se pierde o se regala.'],
+    'inventario.conteo': ['Conteo físico', 'Contá lo que hay en el local y el sistema corrige las diferencias.'],
+    'inventario.transf': ['Transformar', 'Usá mercaderías como insumo para armar otro producto, por ejemplo una canasta de regalo.'],
+    'inventario.mov': ['Movimientos', 'Todas las entradas y salidas de stock, producto por producto.']
+  };
+  var vistos = {};
+  try { vistos = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { vistos = {}; }
+  function marcar(id) { vistos[id] = 1; try { localStorage.setItem(KEY, JSON.stringify(vistos)); } catch (e) {} }
+
+  var css = document.createElement('style');
+  css.textContent = '#demoTip{position:fixed;z-index:10000;max-width:300px;background:#1f2a44;color:#fff;border-radius:12px;padding:12px 14px;' +
+    'font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.25)}' +
+    '#demoTip b{display:block;font-size:15px;margin-bottom:4px}#demoTip .acc{display:flex;gap:10px;align-items:center;margin-top:10px}' +
+    '#demoTip button{background:#fff;color:#1f2a44;border:0;border-radius:8px;padding:6px 14px;font-weight:600;cursor:pointer}' +
+    '#demoTip a{color:#c9d4ee;font-size:12px;cursor:pointer;text-decoration:underline}' +
+    '#demoTip:after{content:"";position:absolute;left:var(--ax,50%);margin-left:-8px;border:8px solid transparent}' +
+    '#demoTip.abajo:after{top:-16px;border-bottom-color:#1f2a44}#demoTip.arriba:after{bottom:-16px;border-top-color:#1f2a44}';
+  document.head.appendChild(css);
+
+  var actual = null, anclaje = null;
+  function visible(el) { if (!el) return false; var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; }
+  function primero(sels) { for (var i = 0; i < sels.length; i++) { var el = document.querySelector(sels[i]); if (visible(el)) return el; } return null; }
+  function vista() { try { return S.view; } catch (e) { return null; } }
+  function pestana() { var b = document.querySelector('#main .tabs button.on'); return b ? b.getAttribute('data-tab') : null; }
+  function bloqueado() {
+    var app = document.getElementById('app'), m = document.getElementById('modal');
+    return !app || app.hidden || (m && m.classList.contains('on'));
+  }
+  function cerrar() { var t = document.getElementById('demoTip'); if (t) t.remove(); actual = null; anclaje = null; }
+  function ubicar() {
+    var t = document.getElementById('demoTip');
+    if (!t || !anclaje) return;
+    if (!visible(anclaje)) { t.style.visibility = 'hidden'; return; }
+    t.style.visibility = '';
+    var r = anclaje.getBoundingClientRect(), vw = window.innerWidth, vh = window.innerHeight;
+    var w = Math.min(300, vw - 16); t.style.width = w + 'px';
+    var cx = r.left + r.width / 2, left = Math.max(8, Math.min(cx - w / 2, vw - w - 8));
+    t.style.left = left + 'px';
+    t.style.setProperty('--ax', Math.max(16, Math.min(cx - left, w - 16)) + 'px');
+    if (r.top > vh / 2) { t.className = 'arriba'; t.style.top = ''; t.style.bottom = (vh - r.top + 10) + 'px'; }
+    else { t.className = 'abajo'; t.style.bottom = ''; t.style.top = (r.bottom + 10) + 'px'; }
+  }
+  function mostrar(id, el) {
+    cerrar();
+    actual = id; anclaje = el; marcar(id);
+    var t = document.createElement('div');
+    t.id = 'demoTip'; t.setAttribute('role', 'dialog');
+    t.innerHTML = '<b></b><span></span><div class="acc"><button type="button">Entendido</button><a>No mostrar más ayudas</a></div>';
+    t.querySelector('b').textContent = TIPS[id][0];
+    t.querySelector('span').textContent = TIPS[id][1];
+    t.querySelector('button').onclick = function () { cerrar(); setTimeout(revisar, 150); };
+    t.querySelector('a').onclick = function () { Object.keys(TIPS).forEach(marcar); cerrar(); };
+    document.body.appendChild(t);
+    ubicar();
+  }
+  function pendiente() {
+    var v = vista();
+    if (!v) return null;
+    if (TIPS[v] && !vistos[v]) {
+      var el = primero(['#nav a[data-v="' + v + '"]', '#tabbar a[data-v="' + v + '"]', '#nav a[data-v="_mas"]', '#tabbar a[data-v="_mas"]', '#main h2']);
+      if (el) return [v, el];
+    }
+    var p = pestana(), id = v + '.' + p;
+    if (p && TIPS[id] && !vistos[id]) {
+      var b = document.querySelector('#main .tabs button.on');
+      if (visible(b)) return [id, b];
+    }
+    return null;
+  }
+  var espera = null;
+  function revisar() {
+    clearTimeout(espera);
+    espera = setTimeout(function () {
+      var t = document.getElementById('demoTip');
+      if (bloqueado()) { if (t) t.style.display = 'none'; return; }
+      if (t) t.style.display = '';
+      var v = vista();
+      if (actual) {
+        if (actual === v || actual === v + '.' + pestana()) { ubicar(); return; }
+        cerrar();
+      }
+      var p = pendiente();
+      if (p) mostrar(p[0], p[1]);
+    }, 400);
+  }
+  document.addEventListener('DOMContentLoaded', function () {
+    var obs = new MutationObserver(revisar);
+    ['main', 'modal', 'app'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) obs.observe(el, { childList: true, subtree: id === 'main', attributes: true, attributeFilter: ['class', 'hidden'] });
+    });
+    window.addEventListener('resize', ubicar);
+    window.addEventListener('scroll', ubicar, true);
+  });
+})();
 </script>
 <base target="_top">
 <meta charset="utf-8">
